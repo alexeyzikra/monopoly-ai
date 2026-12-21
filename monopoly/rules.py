@@ -1,8 +1,17 @@
 """Правила: отвечают на вопросы о партии, но ничего в ней не меняют."""
 
-from monopoly.actions import BUY, END, PAY_JAIL, ROLL
-from monopoly.board import BOARD, GROUP_CELLS, RAILROAD, STREET
-from monopoly.state import PHASE_BUY, PHASE_JAIL
+from monopoly.actions import (
+    BUILD,
+    BUY,
+    END,
+    MORTGAGE,
+    PAY_JAIL,
+    ROLL,
+    SELL,
+    UNMORTGAGE,
+)
+from monopoly.board import BOARD, GROUP_CELLS, PROPERTIES, RAILROAD, STREET
+from monopoly.state import HOTEL, PHASE_BUY, PHASE_JAIL, PHASE_MANAGE
 
 GO_BONUS = 200          # за проход старта или остановку на нём
 JAIL_FINE = 50
@@ -17,6 +26,8 @@ def legal_actions(state):
         return _jail_actions(state)
     if state.phase == PHASE_BUY:
         return _buy_actions(state)
+    if state.phase == PHASE_MANAGE:
+        return _manage_actions(state)
     raise ValueError(f"Неизвестная фаза: {state.phase}")
 
 
@@ -32,6 +43,83 @@ def _buy_actions(state):
         return [BUY, END]
     return [END]
 
+
+def _manage_actions(state):
+    actions = [END]
+    money = state.player.money
+    for position in PROPERTIES:
+        if state.owner[position] != state.current_player:
+            continue
+        if state.mortgaged[position]:
+            if money >= unmortgage_cost(position):
+                actions.append(UNMORTGAGE[position])
+            continue
+        if can_mortgage(state, position):
+            actions.append(MORTGAGE[position])
+        if can_sell(state, position):
+            actions.append(SELL[position])
+        if can_build(state, position):
+            actions.append(BUILD[position])
+    return actions
+
+
+# ---------- Стройка и залог ----------
+
+def can_build(state, position):
+    """Может ли владелец построить здесь ещё один дом (или отель)."""
+    cell = BOARD[position]
+    houses = state.houses[position]
+    owner = state.owner[position]
+    if cell.kind != STREET or houses == HOTEL:
+        return False
+    if state.players[owner].money < cell.house_cost:
+        return False
+
+    # Пятая постройка -- отель, у отелей свой запас.
+    in_stock = state.hotels_left if houses == HOTEL - 1 else state.houses_left
+    if in_stock == 0:
+        return False
+
+    for other in GROUP_CELLS[position]:
+        if state.owner[other] != owner or state.mortgaged[other]:
+            return False
+        if state.houses[other] < houses:
+            return False  # сначала нужно достроить отстающую улицу
+    return True
+
+
+def can_sell(state, position):
+    """Можно ли продать отсюда постройку. Продавать тоже нужно равномерно."""
+    houses = state.houses[position]
+    if houses == 0:
+        return False
+    return all(state.houses[other] <= houses for other in GROUP_CELLS[position])
+
+
+def can_mortgage(state, position):
+    """Заложить можно, только если во всей группе нет построек."""
+    if state.mortgaged[position]:
+        return False
+    return all(state.houses[other] == 0 for other in GROUP_CELLS[position])
+
+
+def mortgage_value(position):
+    """Сколько банк даёт под залог: половину цены."""
+    return BOARD[position].price // 2
+
+
+def unmortgage_cost(position):
+    """Выкуп: сумма залога плюс 10%, с округлением вверх."""
+    value = mortgage_value(position)
+    return value + (value + 9) // 10
+
+
+def sale_price(position):
+    """Сколько банк платит за один дом: половину цены постройки."""
+    return BOARD[position].house_cost // 2
+
+
+# ---------- Рента ----------
 
 def count_owned_in_group(state, position):
     """Сколько клеток из группы этой клетки принадлежит её владельцу."""

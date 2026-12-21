@@ -1,8 +1,10 @@
 """Общие помощники для тестов: заданные кубики и заданные решения."""
 
 from monopoly.actions import END
+from monopoly.board import GROUP_CELLS, PROPERTIES
 from monopoly.engine import Game
 from monopoly.players import Player
+from monopoly.state import HOTEL, TOTAL_HOTELS, TOTAL_HOUSES
 
 
 class ScriptedPlayer(Player):
@@ -31,3 +33,31 @@ def play_turn(game, *rolls, index=0):
     game._roll_dice = lambda: remaining.pop(0)
     game.play_turn(index)
     assert remaining == [], "движок бросил кубики меньше раз, чем ожидалось"
+
+
+def give(state, owner, *positions):
+    """Сделать игрока owner владельцем перечисленных клеток."""
+    for position in positions:
+        state.owner[position] = owner
+
+
+def check_state(state, total_money):
+    """Правила, которые верны в любой момент любой партии."""
+    assert state.total_money() == total_money
+
+    # Дома и отели не появляются и не пропадают.
+    houses = sum(h for h in state.houses if h < HOTEL)
+    hotels = state.houses.count(HOTEL)
+    assert state.houses_left >= 0 and state.hotels_left >= 0
+    assert houses + state.houses_left == TOTAL_HOUSES
+    assert hotels + state.hotels_left == TOTAL_HOTELS
+
+    for position in PROPERTIES:
+        group = GROUP_CELLS[position]
+        levels = [state.houses[i] for i in group]
+        assert max(levels) - min(levels) <= 1  # построено равномерно
+        if max(levels) > 0:
+            assert len({state.owner[i] for i in group}) == 1
+            assert not any(state.mortgaged[i] for i in group)
+        if state.mortgaged[position]:
+            assert state.owner[position] is not None

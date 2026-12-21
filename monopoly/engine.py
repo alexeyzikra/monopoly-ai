@@ -2,16 +2,37 @@
 
 import random
 
-from monopoly.actions import BUY, ROLL
-from monopoly.board import BOARD, BOARD_SIZE, GO_TO_JAIL, JAIL_POSITION, TAX
+from monopoly.actions import ACTIONS, BUY, END, ROLL
+from monopoly.board import (
+    BOARD,
+    BOARD_SIZE,
+    GO_TO_JAIL,
+    GROUP_CELLS,
+    JAIL_POSITION,
+    TAX,
+)
 from monopoly.rules import (
     GO_BONUS,
     JAIL_FINE,
     MAX_JAIL_ATTEMPTS,
     legal_actions,
+    mortgage_value,
     rent,
+    sale_price,
+    unmortgage_cost,
 )
-from monopoly.state import BANK, PHASE_BUY, PHASE_JAIL, GameState
+from monopoly.state import (
+    BANK,
+    HOTEL,
+    PHASE_BUY,
+    PHASE_JAIL,
+    PHASE_MANAGE,
+    GameState,
+)
+
+# Предохранитель: без него игрок мог бы сотни раз подряд
+# закладывать и выкупать одну клетку за один ход.
+MAX_MANAGE_ACTIONS = 50
 
 
 class Game:
@@ -41,7 +62,7 @@ class Game:
         self.state.round += 1
 
     def play_turn(self, index):
-        """Полный ход одного игрока, включая дополнительные броски за дубли."""
+        """Полный ход: броски (с дополнительными за дубли), затем управление."""
         self.state.current_player = index
         player = self.state.player
 
@@ -52,6 +73,8 @@ class Game:
         else:
             self._pay_fine_and_leave(player)
             self._roll_and_move(player)
+
+        self._manage(player)
 
     # ---------- Вопрос игроку ----------
 
@@ -121,6 +144,66 @@ class Game:
     def _buy(self, player, position):
         self._transfer(player.index, BANK, BOARD[position].price)
         self.state.owner[position] = player.index
+
+    # ---------- Управление имуществом ----------
+
+    def _manage(self, player):
+        """Конец хода: игрок выбирает действия по одному, пока не скажет END."""
+        for _ in range(MAX_MANAGE_ACTIONS):
+            action = self._ask(PHASE_MANAGE)
+            if action == END:
+                return
+            self._change_property(player, action)
+
+    def _change_property(self, player, action):
+        kind, position = ACTIONS[action]
+        if kind == "build":
+            self._build(player, position)
+        elif kind == "sell":
+            self._sell(player, position)
+        elif kind == "mortgage":
+            self.state.mortgaged[position] = True
+            self._transfer(BANK, player.index, mortgage_value(position))
+        else:
+            self.state.mortgaged[position] = False
+            self._transfer(player.index, BANK, unmortgage_cost(position))
+
+    def _build(self, player, position):
+        state = self.state
+        self._transfer(player.index, BANK, BOARD[position].house_cost)
+        state.houses[position] += 1
+        if state.houses[position] == HOTEL:
+            state.hotels_left -= 1
+            state.houses_left += 4  # четыре дома вернулись в банк
+        else:
+            state.houses_left -= 1
+
+    def _sell(self, player, position):
+        state = self.state
+        if state.houses[position] < HOTEL:
+            state.houses_left += 1
+        elif state.houses_left >= 4:
+            state.hotels_left += 1
+            state.houses_left -= 4  # отель меняется на четыре дома
+        else:
+            # Менять отель не на что: продаём все постройки группы сразу.
+            for other in GROUP_CELLS[position]:
+                self._sell_all_houses(player, other)
+            return
+        state.houses[position] -= 1
+        self._transfer(BANK, player.index, sale_price(position))
+
+    def _sell_all_houses(self, player, position):
+        """Вернуть в банк все постройки одной улицы за полцены."""
+        state = self.state
+        houses = state.houses[position]
+        if houses == HOTEL:
+            state.hotels_left += 1
+        else:
+            state.houses_left += houses
+        state.houses[position] = 0
+        # Отель стоил как пять домов, поэтому формула общая.
+        self._transfer(BANK, player.index, houses * sale_price(position))
 
     # ---------- Тюрьма ----------
 
