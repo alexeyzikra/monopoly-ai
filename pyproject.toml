@@ -7,13 +7,13 @@ name = "monopoly-ai"
 version = "0.1.0"
 description = "Движок Монополии для обучения ИИ через нейроэволюцию"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
 [tool.setuptools]
-packages = ["monopoly"]
+packages = ["monopoly", "ai"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
