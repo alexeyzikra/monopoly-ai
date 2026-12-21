@@ -40,4 +40,6 @@ class GreedyPlayer(Player):
         for action in reversed(legal_actions):
             if ACTIONS[action][0] in ("build", "unmortgage"):
                 return action
-        return END
+        if END in legal_actions:
+            return END
+        return legal_actions[0]  # долг: избавляемся от самой дешёвой клетки

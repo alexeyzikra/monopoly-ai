@@ -44,6 +44,13 @@ def give(state, owner, *positions):
 def check_state(state, total_money):
     """Правила, которые верны в любой момент любой партии."""
     assert state.total_money() == total_money
+    assert all(p.money >= 0 for p in state.players)
+    assert (state.debt, state.creditor) == (0, None)  # долги закрыты
+
+    for player in state.players:
+        if player.bankrupt:
+            assert player.money == 0
+            assert player.index not in state.owner
 
     # Дома и отели не появляются и не пропадают.
     houses = sum(h for h in state.houses if h < HOTEL)

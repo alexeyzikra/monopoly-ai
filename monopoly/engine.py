@@ -9,6 +9,7 @@ from monopoly.board import (
     GO_TO_JAIL,
     GROUP_CELLS,
     JAIL_POSITION,
+    PROPERTIES,
     TAX,
 )
 from monopoly.rules import (
@@ -16,6 +17,7 @@ from monopoly.rules import (
     JAIL_FINE,
     MAX_JAIL_ATTEMPTS,
     legal_actions,
+    liquidation_value,
     mortgage_value,
     rent,
     sale_price,
@@ -25,6 +27,7 @@ from monopoly.state import (
     BANK,
     HOTEL,
     PHASE_BUY,
+    PHASE_DEBT,
     PHASE_JAIL,
     PHASE_MANAGE,
     GameState,
@@ -52,14 +55,22 @@ class Game:
     # ---------- Ход партии ----------
 
     def play(self):
-        """Сыграть партию до конца."""
-        while self.state.round < self.max_rounds:
+        """Играть, пока не останется один игрок или не кончатся круги."""
+        while self.state.round < self.max_rounds and not self._one_player_left():
             self.play_round()
 
     def play_round(self):
-        for index in range(len(self.players)):
-            self.play_turn(index)
+        """Один ход каждого, кто ещё в игре."""
+        for player in self.state.players:
+            if player.bankrupt:
+                continue
+            self.play_turn(player.index)
+            if player.bankrupt and self._one_player_left():
+                return  # партия окончена посреди круга
         self.state.round += 1
+
+    def _one_player_left(self):
+        return sum(not p.bankrupt for p in self.state.players) == 1
 
     def play_turn(self, index):
         """Полный ход: броски (с дополнительными за дубли), затем управление."""
@@ -74,7 +85,8 @@ class Game:
             self._pay_fine_and_leave(player)
             self._roll_and_move(player)
 
-        self._manage(player)
+        if not player.bankrupt:
+            self._manage(player)
 
     # ---------- Вопрос игроку ----------
 
@@ -108,7 +120,7 @@ class Game:
                 self._send_to_jail(player)
                 return
             self._move(player, first + second)
-            if not is_double or player.in_jail:
+            if not is_double or player.in_jail or player.bankrupt:
                 return
 
     def _move(self, player, steps):
@@ -125,7 +137,7 @@ class Game:
         if cell.price > 0:
             self._land_on_property(player, dice_total)
         elif cell.kind == TAX:
-            self._transfer(player.index, BANK, cell.tax)
+            self._charge(player, BANK, cell.tax)
         elif cell.kind == GO_TO_JAIL:
             self._send_to_jail(player)
 
@@ -139,7 +151,7 @@ class Game:
                 self._buy(player, position)
         elif owner != player.index:
             amount = rent(self.state, position, dice_total)
-            self._transfer(player.index, owner, amount)
+            self._charge(player, owner, amount)
 
     def _buy(self, player, position):
         self._transfer(player.index, BANK, BOARD[position].price)
@@ -222,19 +234,59 @@ class Game:
             if player.jail_attempts < MAX_JAIL_ATTEMPTS:
                 return  # остаёмся в тюрьме до следующего хода
             self._pay_fine_and_leave(player)
+            if player.bankrupt:
+                return
         self._move(player, first + second)
 
     def _pay_fine_and_leave(self, player):
-        self._transfer(player.index, BANK, JAIL_FINE)
+        self._charge(player, BANK, JAIL_FINE)
         player.in_jail = False
+
+    # ---------- Долги и банкротство ----------
+
+    def _charge(self, player, creditor, amount):
+        """Обязательный платёж: рента, налог или штраф.
+
+        Если наличных мало, игрок продаёт и закладывает имущество.
+        Если не хватит даже всего имущества, он сразу банкрот.
+        """
+        if player.money < amount:
+            available = player.money + liquidation_value(self.state, player.index)
+            if available < amount:
+                self._go_bankrupt(player, creditor)
+                return
+            self._raise_money(player, creditor, amount)
+        self._transfer(player.index, creditor, amount)
+
+    def _raise_money(self, player, creditor, amount):
+        """Спрашивать, что продать или заложить, пока не хватит на долг."""
+        state = self.state
+        state.debt = amount
+        state.creditor = creditor
+        while player.money < amount:
+            self._change_property(player, self._ask(PHASE_DEBT))
+        state.debt = 0
+        state.creditor = BANK
+
+    def _go_bankrupt(self, player, creditor):
+        """Отдать всё кредитору и выйти из игры."""
+        state = self.state
+        for position in PROPERTIES:
+            if state.owner[position] == player.index:
+                self._sell_all_houses(player, position)
+                state.owner[position] = creditor
+                if creditor is BANK:
+                    state.mortgaged[position] = False  # снова в продаже
+        self._transfer(player.index, creditor, player.money)
+        player.bankrupt = True
 
     # ---------- Деньги ----------
 
     def _transfer(self, payer, receiver, amount):
         """Единственное место, где деньги переходят из рук в руки.
 
-        payer и receiver -- номер игрока или BANK.
-        Пока деньги игрока могут уйти в минус: долги появятся на этапе 6.
+        payer и receiver -- номер игрока или BANK. Хватает ли денег, здесь
+        не проверяется: это уже сделали legal_actions() или _charge().
         """
         state = self.state
         if payer is BANK:

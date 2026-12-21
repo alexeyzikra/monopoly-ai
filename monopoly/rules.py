@@ -11,7 +11,7 @@ from monopoly.actions import (
     UNMORTGAGE,
 )
 from monopoly.board import BOARD, GROUP_CELLS, PROPERTIES, RAILROAD, STREET
-from monopoly.state import HOTEL, PHASE_BUY, PHASE_JAIL, PHASE_MANAGE
+from monopoly.state import HOTEL, PHASE_BUY, PHASE_DEBT, PHASE_JAIL, PHASE_MANAGE
 
 GO_BONUS = 200          # за проход старта или остановку на нём
 JAIL_FINE = 50
@@ -28,6 +28,8 @@ def legal_actions(state):
         return _buy_actions(state)
     if state.phase == PHASE_MANAGE:
         return _manage_actions(state)
+    if state.phase == PHASE_DEBT:
+        return _debt_actions(state)
     raise ValueError(f"Неизвестная фаза: {state.phase}")
 
 
@@ -60,6 +62,19 @@ def _manage_actions(state):
             actions.append(SELL[position])
         if can_build(state, position):
             actions.append(BUILD[position])
+    return actions
+
+
+def _debt_actions(state):
+    """В долгу нельзя ответить END: нужно продавать или закладывать."""
+    actions = []
+    for position in PROPERTIES:
+        if state.owner[position] != state.current_player:
+            continue
+        if can_mortgage(state, position):
+            actions.append(MORTGAGE[position])
+        if can_sell(state, position):
+            actions.append(SELL[position])
     return actions
 
 
@@ -117,6 +132,16 @@ def unmortgage_cost(position):
 def sale_price(position):
     """Сколько банк платит за один дом: половину цены постройки."""
     return BOARD[position].house_cost // 2
+
+
+def liquidation_value(state, index):
+    """Сколько игрок выручит, если продаст все постройки и всё заложит."""
+    total = 0
+    for position in PROPERTIES:
+        if state.owner[position] == index and not state.mortgaged[position]:
+            total += mortgage_value(position)
+            total += state.houses[position] * sale_price(position)
+    return total
 
 
 # ---------- Рента ----------
