@@ -272,7 +272,7 @@ class Game:
         """Попытка выйти по дублю. Дополнительного броска дубль не даёт."""
         first, second = self._roll_dice()
         if first == second:
-            player.in_jail = False
+            self._leave_jail(player)
         else:
             player.jail_attempts += 1
             if player.jail_attempts < MAX_JAIL_ATTEMPTS:
@@ -284,7 +284,11 @@ class Game:
 
     def _pay_fine_and_leave(self, player):
         self._charge(player, BANK, JAIL_FINE)
+        self._leave_jail(player)
+
+    def _leave_jail(self, player):
         player.in_jail = False
+        player.jail_attempts = 0
 
     # ---------- Долги и банкротство ----------
 

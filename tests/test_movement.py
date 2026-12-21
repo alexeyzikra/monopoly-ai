@@ -127,6 +127,19 @@ def test_poor_player_can_only_roll():
     assert game.players[0].seen == []
 
 
+@pytest.mark.parametrize("answer, rolls", [
+    (PAY_JAIL, (4, 6)), (ROLL, (5, 5)), (ROLL, (4, 6)),
+])
+def test_attempts_are_reset_after_leaving_jail(answer, rolls):
+    # Оплата, дубль и третья неудача: счётчик обнуляется при любом выходе.
+    game = make_game(answer)
+    player = game.state.players[0]
+    put_in_jail(player, attempts=2)
+    play_turn(game, rolls)
+    assert not player.in_jail
+    assert player.jail_attempts == 0
+
+
 # ---------- Решения игроков ----------
 
 def test_player_sees_legal_actions():
