@@ -1,11 +1,15 @@
 """Общие помощники для тестов: заданные кубики и заданные решения."""
 
+from monopoly.actions import END
 from monopoly.engine import Game
 from monopoly.players import Player
 
 
 class ScriptedPlayer(Player):
-    """Отвечает по заранее заданному списку и запоминает, что ему разрешали."""
+    """Отвечает по заранее заданному списку и запоминает, что ему разрешали.
+
+    Когда ответы кончились, отвечает END: например, отказывается от покупки.
+    """
 
     def __init__(self, *answers):
         self.answers = list(answers)
@@ -13,7 +17,7 @@ class ScriptedPlayer(Player):
 
     def decide(self, state, legal_actions):
         self.seen.append(list(legal_actions))
-        return self.answers.pop(0)
+        return self.answers.pop(0) if self.answers else END
 
 
 def make_game(*answers):

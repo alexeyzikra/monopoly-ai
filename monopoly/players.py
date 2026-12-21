@@ -2,6 +2,8 @@
 
 import random
 
+from monopoly.actions import BUY, END, PAY_JAIL
+
 
 class Player:
     """Базовый класс. Чтобы создать нового игрока, переопредели decide()."""
@@ -24,3 +26,14 @@ class RandomPlayer(Player):
 
     def decide(self, state, legal_actions):
         return self.rng.choice(legal_actions)
+
+
+class GreedyPlayer(Player):
+    """Покупает всё, что может, и сразу платит за выход из тюрьмы."""
+
+    def decide(self, state, legal_actions):
+        if BUY in legal_actions:
+            return BUY
+        if PAY_JAIL in legal_actions:
+            return PAY_JAIL  # быстрее выйти, чтобы покупать дальше
+        return END

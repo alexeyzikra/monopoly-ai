@@ -2,10 +2,16 @@
 
 import random
 
-from monopoly.actions import ROLL
+from monopoly.actions import BUY, ROLL
 from monopoly.board import BOARD, BOARD_SIZE, GO_TO_JAIL, JAIL_POSITION, TAX
-from monopoly.rules import GO_BONUS, JAIL_FINE, MAX_JAIL_ATTEMPTS, legal_actions
-from monopoly.state import BANK, PHASE_JAIL, GameState
+from monopoly.rules import (
+    GO_BONUS,
+    JAIL_FINE,
+    MAX_JAIL_ATTEMPTS,
+    legal_actions,
+    rent,
+)
+from monopoly.state import BANK, PHASE_BUY, PHASE_JAIL, GameState
 
 
 class Game:
@@ -88,15 +94,33 @@ class Game:
             position -= BOARD_SIZE
             self._transfer(BANK, player.index, GO_BONUS)
         player.position = position
-        self._land(player)
+        self._land(player, steps)
 
-    def _land(self, player):
+    def _land(self, player, dice_total):
         """Выполнить то, что требует клетка, на которой остановился игрок."""
         cell = BOARD[player.position]
-        if cell.kind == TAX:
+        if cell.price > 0:
+            self._land_on_property(player, dice_total)
+        elif cell.kind == TAX:
             self._transfer(player.index, BANK, cell.tax)
         elif cell.kind == GO_TO_JAIL:
             self._send_to_jail(player)
+
+    # ---------- Покупка и аренда ----------
+
+    def _land_on_property(self, player, dice_total):
+        position = player.position
+        owner = self.state.owner[position]
+        if owner is BANK:
+            if self._ask(PHASE_BUY) == BUY:
+                self._buy(player, position)
+        elif owner != player.index:
+            amount = rent(self.state, position, dice_total)
+            self._transfer(player.index, owner, amount)
+
+    def _buy(self, player, position):
+        self._transfer(player.index, BANK, BOARD[position].price)
+        self.state.owner[position] = player.index
 
     # ---------- Тюрьма ----------
 
