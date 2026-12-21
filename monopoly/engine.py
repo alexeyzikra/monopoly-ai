@@ -1,8 +1,9 @@
 """Движок: ведёт партию и единственный меняет её состояние."""
 
 import random
+from dataclasses import dataclass
 
-from monopoly.actions import ACTIONS, BUY, END, ROLL
+from monopoly.actions import ACTIONS, BUY, END, ROLL, action_name
 from monopoly.board import (
     BOARD,
     BOARD_SIZE,
@@ -19,6 +20,7 @@ from monopoly.rules import (
     legal_actions,
     liquidation_value,
     mortgage_value,
+    net_worth,
     rent,
     sale_price,
     unmortgage_cost,
@@ -37,6 +39,20 @@ from monopoly.state import (
 # закладывать и выкупать одну клетку за один ход.
 MAX_MANAGE_ACTIONS = 50
 
+# Причины окончания партии.
+BANKRUPTCY = "bankruptcy"
+ROUND_LIMIT = "round_limit"
+
+
+@dataclass(frozen=True, slots=True)
+class GameResult:
+    """Итог партии."""
+
+    winner: int | None            # номер победителя или None при ничьей
+    reason: str                   # BANKRUPTCY или ROUND_LIMIT
+    rounds: int                   # сколько полных кругов сыграно
+    net_worths: tuple[int, ...]   # капитал каждого игрока, у банкрота 0
+
 
 class Game:
     """Одна партия.
@@ -44,10 +60,13 @@ class Game:
     players    -- список объектов Player, порядок в списке = порядок ходов
     seed       -- число, по которому повторяются все броски кубиков
     max_rounds -- сколько кругов играть (круг = по одному ходу каждого)
+    log        -- функция, которая получает строки с событиями, например print;
+                  None отключает лог
     """
 
-    def __init__(self, players, seed=None, max_rounds=200):
+    def __init__(self, players, seed=None, max_rounds=200, log=None):
         self.players = players
+        self.log = log
         self.max_rounds = max_rounds
         self.state = GameState(len(players))
         self.rng = random.Random(seed)
@@ -55,9 +74,24 @@ class Game:
     # ---------- Ход партии ----------
 
     def play(self):
-        """Играть, пока не останется один игрок или не кончатся круги."""
+        """Играть до одного игрока или до лимита кругов. Вернуть GameResult."""
         while self.state.round < self.max_rounds and not self._one_player_left():
             self.play_round()
+        return self._result()
+
+    def _result(self):
+        state = self.state
+        worths = tuple(net_worth(state, p.index) for p in state.players)
+        best = max(worths)
+        if self._one_player_left():
+            reason = BANKRUPTCY
+            winner = next(p.index for p in state.players if not p.bankrupt)
+        else:
+            reason = ROUND_LIMIT
+            winner = worths.index(best) if worths.count(best) == 1 else None
+        if self.log:
+            self.log(f"Конец: {reason}, победитель {winner}, капиталы {worths}")
+        return GameResult(winner, reason, state.round, worths)
 
     def play_round(self):
         """Один ход каждого, кто ещё в игре."""
@@ -76,6 +110,9 @@ class Game:
         """Полный ход: броски (с дополнительными за дубли), затем управление."""
         self.state.current_player = index
         player = self.state.player
+        if self.log:
+            self.log(f"Круг {self.state.round + 1}, игрок {index}: "
+                     f"{player.money}$, {BOARD[player.position].name}")
 
         if not player.in_jail:
             self._roll_and_move(player)
@@ -96,11 +133,14 @@ class Game:
         state.phase = phase
         legal = legal_actions(state)
         if len(legal) == 1:
-            return legal[0]  # выбора нет, спрашивать незачем
+            action = legal[0]  # выбора нет, спрашивать незачем
+        else:
+            action = self.players[state.current_player].decide(state, legal)
+            if action not in legal:
+                raise ValueError(f"Действие {action} не разрешено, можно: {legal}")
 
-        action = self.players[state.current_player].decide(state, legal)
-        if action not in legal:
-            raise ValueError(f"Действие {action} не разрешено, можно: {legal}")
+        if self.log and action != END:
+            self.log(f"  действие: {action_name(action)}")
         return action
 
     # ---------- Кубики и движение ----------
@@ -129,6 +169,8 @@ class Game:
             position -= BOARD_SIZE
             self._transfer(BANK, player.index, GO_BONUS)
         player.position = position
+        if self.log:
+            self.log(f"  выпало {steps}: {BOARD[position].name}")
         self._land(player, steps)
 
     def _land(self, player, dice_total):
@@ -223,6 +265,8 @@ class Game:
         player.position = JAIL_POSITION  # напрямую, без бонуса за старт
         player.in_jail = True
         player.jail_attempts = 0
+        if self.log:
+            self.log("  отправляется в тюрьму")
 
     def _roll_in_jail(self, player):
         """Попытка выйти по дублю. Дополнительного броска дубль не даёт."""
@@ -250,6 +294,10 @@ class Game:
         Если наличных мало, игрок продаёт и закладывает имущество.
         Если не хватит даже всего имущества, он сразу банкрот.
         """
+        if self.log and amount > 0:
+            receiver = "банку" if creditor is BANK else f"игроку {creditor}"
+            self.log(f"  должен заплатить {amount}$ {receiver}")
+
         if player.money < amount:
             available = player.money + liquidation_value(self.state, player.index)
             if available < amount:
@@ -279,6 +327,8 @@ class Game:
                     state.mortgaged[position] = False  # снова в продаже
         self._transfer(player.index, creditor, player.money)
         player.bankrupt = True
+        if self.log:
+            self.log(f"  игрок {player.index} банкрот")
 
     # ---------- Деньги ----------
 

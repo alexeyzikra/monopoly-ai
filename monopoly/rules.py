@@ -47,18 +47,25 @@ def _buy_actions(state):
 
 
 def _manage_actions(state):
+    # Самая частая функция движка, поэтому списки берём в локальные
+    # переменные, а дешёвые проверки делаем раньше дорогих.
     actions = [END]
+    index = state.current_player
     money = state.player.money
+    owner = state.owner
+    houses = state.houses
+    mortgaged = state.mortgaged
     for position in PROPERTIES:
-        if state.owner[position] != state.current_player:
+        if owner[position] != index:
             continue
-        if state.mortgaged[position]:
+        if mortgaged[position]:
             if money >= unmortgage_cost(position):
                 actions.append(UNMORTGAGE[position])
             continue
-        if can_mortgage(state, position):
-            actions.append(MORTGAGE[position])
-        if can_sell(state, position):
+        if houses[position] == 0:
+            if can_mortgage(state, position):
+                actions.append(MORTGAGE[position])
+        elif can_sell(state, position):
             actions.append(SELL[position])
         if can_build(state, position):
             actions.append(BUILD[position])
@@ -108,14 +115,21 @@ def can_sell(state, position):
     houses = state.houses[position]
     if houses == 0:
         return False
-    return all(state.houses[other] <= houses for other in GROUP_CELLS[position])
+    for other in GROUP_CELLS[position]:
+        if state.houses[other] > houses:
+            return False
+    return True
 
 
 def can_mortgage(state, position):
     """Заложить можно, только если во всей группе нет построек."""
     if state.mortgaged[position]:
         return False
-    return all(state.houses[other] == 0 for other in GROUP_CELLS[position])
+    houses = state.houses
+    for other in GROUP_CELLS[position]:
+        if houses[other]:
+            return False
+    return True
 
 
 def mortgage_value(position):
@@ -141,6 +155,17 @@ def liquidation_value(state, index):
         if state.owner[position] == index and not state.mortgaged[position]:
             total += mortgage_value(position)
             total += state.houses[position] * sale_price(position)
+    return total
+
+
+def net_worth(state, index):
+    """Капитал: деньги, клетки (заложенные за полцены) и постройки."""
+    total = state.players[index].money
+    for position in PROPERTIES:
+        if state.owner[position] == index:
+            cell = BOARD[position]
+            total += cell.price // 2 if state.mortgaged[position] else cell.price
+            total += state.houses[position] * cell.house_cost
     return total
 
 
