@@ -3,9 +3,9 @@
 import pytest
 from helpers import make_game, play_turn
 
-from monopoly.actions import BUY, PAY_JAIL, ROLL
+from monopoly.actions import BUILD, BUY, PAY_JAIL, ROLL
 from monopoly.engine import Game
-from monopoly.players import RandomPlayer
+from monopoly.players import Player, RandomPlayer
 
 
 def put_in_jail(player, attempts=0):
@@ -127,6 +127,17 @@ def test_poor_player_can_only_roll():
     assert game.players[0].seen == []
 
 
+def test_exactly_fifty_is_enough_to_leave_jail():
+    game = make_game(PAY_JAIL)
+    player = game.state.players[0]
+    player.money = 50
+    put_in_jail(player)
+    play_turn(game, (4, 6))
+    assert game.players[0].seen == [[PAY_JAIL, ROLL]]
+    assert not player.in_jail
+    assert player.money == 0
+
+
 @pytest.mark.parametrize("answer, rolls", [
     (PAY_JAIL, (4, 6)), (ROLL, (5, 5)), (ROLL, (4, 6)),
 ])
@@ -154,6 +165,49 @@ def test_illegal_action_is_rejected():
     put_in_jail(game.state.players[0])
     with pytest.raises(ValueError):
         play_turn(game)
+
+
+def test_player_cannot_extend_legal_actions():
+    class Cheater(Player):
+        def decide(self, state, legal_actions):
+            legal_actions.append(BUILD[39])
+            return BUILD[39]
+
+    game = make_game()
+    game.players[0] = Cheater()
+    put_in_jail(game.state.players[0])
+    with pytest.raises(ValueError):
+        play_turn(game)
+    assert game.state.houses[39] == 0
+
+
+@pytest.mark.parametrize("answer", [1.0, True, "1", None, -1, 104, [1]])
+def test_answer_must_be_a_legal_integer(answer):
+    game = make_game(answer)
+    with pytest.raises(ValueError):
+        play_turn(game, (1, 2))  # можно BUY (1) или END (0)
+    assert game.state.owner[3] is None
+
+
+def test_numpy_like_integer_is_accepted():
+    class Integer:  # np.argmax() возвращает похожий объект, а не int
+        def __index__(self):
+            return BUY
+
+    game = make_game(Integer())
+    play_turn(game, (1, 2))
+    assert game.state.owner[3] == 0
+
+
+def test_bot_with_the_same_seed_does_not_depend_on_dice():
+    # Для каждого значения первого кубика бот должен выбирать оба варианта
+    # примерно поровну, даже если seed у него и у партии один.
+    choices = {value: [] for value in range(1, 7)}
+    for seed in range(6_000):
+        first, _ = Game([None, None], seed=seed)._roll_dice()
+        choices[first].append(RandomPlayer(seed).decide(None, [0, 1]))
+    for picked in choices.values():
+        assert 0.4 < sum(picked) / len(picked) < 0.6
 
 
 # ---------- Целые партии ----------

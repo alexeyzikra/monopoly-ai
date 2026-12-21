@@ -21,8 +21,10 @@ class RandomPlayer(Player):
     """Выбирает любое разрешённое действие наугад."""
 
     def __init__(self, seed=None):
-        # Свой генератор, чтобы решения бота не влияли на кубики.
-        self.rng = random.Random(seed)
+        # Свой генератор, чтобы решения бота не влияли на кубики. Приставка
+        # нужна, чтобы при одинаковом seed у бота и у партии решения
+        # не повторяли те же случайные числа, что и броски.
+        self.rng = random.Random(None if seed is None else f"bot {seed}")
 
     def decide(self, state, legal_actions):
         return self.rng.choice(legal_actions)

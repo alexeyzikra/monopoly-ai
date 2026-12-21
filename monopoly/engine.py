@@ -2,6 +2,7 @@
 
 import random
 from dataclasses import dataclass
+from operator import index as to_int
 
 from monopoly.actions import ACTIONS, BUY, END, ROLL, action_name
 from monopoly.board import (
@@ -135,12 +136,23 @@ class Game:
         if len(legal) == 1:
             action = legal[0]  # выбора нет, спрашивать незачем
         else:
-            action = self.players[state.current_player].decide(state, legal)
-            if action not in legal:
-                raise ValueError(f"Действие {action} не разрешено, можно: {legal}")
+            # Отдаём копию: иначе игрок мог бы дописать в список своё действие.
+            answer = self.players[state.current_player].decide(state, legal.copy())
+            action = self._check_answer(answer, legal)
 
         if self.log and action != END:
             self.log(f"  действие: {action_name(action)}")
+        return action
+
+    @staticmethod
+    def _check_answer(answer, legal):
+        """Вернуть ответ игрока обычным int или вызвать ValueError."""
+        try:
+            action = to_int(answer)  # подходит и целое из NumPy, но не 1.0
+        except TypeError:
+            action = None
+        if action not in legal or isinstance(answer, bool):
+            raise ValueError(f"Действие {answer!r} не разрешено, можно: {legal}")
         return action
 
     # ---------- Кубики и движение ----------

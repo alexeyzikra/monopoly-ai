@@ -132,6 +132,17 @@ def test_sell_hotel_when_bank_has_no_houses():
     assert state.players[0].money == 1500 + 9 * 100
 
 
+def test_four_houses_in_bank_are_enough_to_sell_hotel():
+    game = make_owner(37, 39)
+    set_houses(game.state, {37: 4, 39: 5})
+    game.state.houses_left = 4
+    manage(game, SELL[39])
+    state = game.state
+    assert (state.houses[37], state.houses[39]) == (4, 4)
+    assert (state.houses_left, state.hotels_left) == (0, 12)
+    assert state.players[0].money == 1600
+
+
 # ---------- Залог и выкуп ----------
 
 def test_mortgage_and_unmortgage():
@@ -215,6 +226,24 @@ def test_greedy_builds_until_money_runs_out():
     game._manage(game.state.players[0])
     assert game.state.houses[37] + game.state.houses[39] == 7  # 1500 // 200
     assert game.state.players[0].money == 100
+
+
+def test_greedy_starts_with_the_most_expensive_street():
+    game = make_owner(1, 3, 37, 39)
+    game.state.players[0].money = 200
+    game.players[0] = GreedyPlayer()
+    game._manage(game.state.players[0])
+    assert game.state.houses[39] == 1
+    assert game.state.houses[1] == game.state.houses[3] == 0
+
+
+def test_greedy_unmortgages():
+    game = make_owner(39)
+    game.state.mortgaged[39] = True
+    game.players[0] = GreedyPlayer()
+    game._manage(game.state.players[0])
+    assert not game.state.mortgaged[39]
+    assert game.state.players[0].money == 1280
 
 
 # ---------- Целые партии ----------
