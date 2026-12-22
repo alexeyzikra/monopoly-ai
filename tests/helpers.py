@@ -15,10 +15,12 @@ class ScriptedPlayer(Player):
 
     def __init__(self, *answers):
         self.answers = list(answers)
-        self.seen = []
+        self.seen = []     # списки разрешённых действий, по одному на вопрос
+        self.phases = []   # в какой фазе был каждый вопрос
 
     def decide(self, state, legal_actions):
         self.seen.append(list(legal_actions))
+        self.phases.append(state.phase)
         return self.answers.pop(0) if self.answers else END
 
 

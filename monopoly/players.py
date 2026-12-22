@@ -2,7 +2,8 @@
 
 import random
 
-from monopoly.actions import ACTIONS, BUY, END, PAY_JAIL
+from monopoly.actions import ACTIONS, BUY, END, PAY_JAIL, ROLL
+from monopoly.state import PHASE_BUY, PHASE_JAIL
 
 
 class Player:
@@ -31,13 +32,21 @@ class RandomPlayer(Player):
 
 
 class GreedyPlayer(Player):
-    """Покупает, строит и выкупает всё, что может, начиная с дорогих клеток."""
+    """Покупает, строит и выкупает всё, что может, начиная с дорогих клеток.
+
+    Платит только наличными: ради покупки или выхода из тюрьмы
+    ничего не продаёт и не закладывает.
+    """
 
     def decide(self, state, legal_actions):
         if BUY in legal_actions:
             return BUY
         if PAY_JAIL in legal_actions:
             return PAY_JAIL  # быстрее выйти, чтобы покупать дальше
+        if state.phase == PHASE_JAIL:
+            return ROLL      # наличных на штраф нет
+        if state.phase == PHASE_BUY:
+            return END       # наличных на покупку нет
         # Действия с клетками идут по порядку поля, самые дорогие -- в конце.
         for action in reversed(legal_actions):
             if ACTIONS[action][0] in ("build", "unmortgage"):

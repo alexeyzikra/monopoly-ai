@@ -3,12 +3,12 @@
 import pytest
 from helpers import check_state, give, make_game, play_turn
 
-from monopoly.actions import BUILD, END, MORTGAGE, SELL, UNMORTGAGE
+from monopoly.actions import BUILD, END, MORTGAGE, ROLL, SELL, UNMORTGAGE
 from monopoly.board import GROUP_CELLS, PROPERTIES, RAILROADS
 from monopoly.engine import MAX_MANAGE_ACTIONS, Game
 from monopoly.players import GreedyPlayer, Player, RandomPlayer
 from monopoly.rules import legal_actions, unmortgage_cost
-from monopoly.state import HOTEL, PHASE_MANAGE
+from monopoly.state import HOTEL, PHASE_JAIL, PHASE_MANAGE
 
 
 def make_owner(*positions, answers=()):
@@ -197,11 +197,15 @@ def test_manage_happens_once_at_the_end_of_turn():
 
 
 def test_manage_works_in_jail():
-    game = make_owner(39)
+    # Наличных на штраф нет, но Boardwalk можно заложить, поэтому сначала
+    # движок спрашивает о тюрьме. Игрок бросает, остаётся в тюрьме и управляет.
+    game = make_owner(39, answers=[ROLL])
     player = game.state.players[0]
     player.position, player.in_jail, player.money = 10, True, 0
     play_turn(game, (1, 2))
-    assert game.players[0].seen == [[END, MORTGAGE[39]]]
+    assert player.in_jail
+    assert game.players[0].phases == [PHASE_JAIL, PHASE_MANAGE]
+    assert game.players[0].seen == [[ROLL, MORTGAGE[39]], [END, MORTGAGE[39]]]
 
 
 def test_endless_manage_is_stopped():

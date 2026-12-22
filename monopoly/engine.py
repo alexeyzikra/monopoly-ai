@@ -117,7 +117,7 @@ class Game:
 
         if not player.in_jail:
             self._roll_and_move(player)
-        elif self._ask(PHASE_JAIL) == ROLL:
+        elif self._ask_before_spending(PHASE_JAIL, player) == ROLL:
             self._roll_in_jail(player)
         else:
             self._pay_fine_and_leave(player)
@@ -143,6 +143,21 @@ class Game:
         if self.log and action != END:
             self.log(f"  действие: {action_name(action)}")
         return action
+
+    def _ask_before_spending(self, phase, player):
+        """Вопрос о покупке (PHASE_BUY) или выходе из тюрьмы (PHASE_JAIL).
+
+        Если наличных не хватает, игрок может сначала продавать и закладывать.
+        Такие ответы движок выполняет и спрашивает снова, пока не получит
+        обычный ответ фазы: BUY, END, PAY_JAIL или ROLL. Цикл конечен:
+        каждая продажа или залог уменьшает имущество, а когда денег хватает,
+        продажу и залог больше не предлагают.
+        """
+        while True:
+            action = self._ask(phase)
+            if ACTIONS[action][1] is None:  # общее действие, а не с клеткой
+                return action
+            self._change_property(player, action)
 
     @staticmethod
     def _check_answer(answer, legal):
@@ -201,7 +216,7 @@ class Game:
         position = player.position
         owner = self.state.owner[position]
         if owner is BANK:
-            if self._ask(PHASE_BUY) == BUY:
+            if self._ask_before_spending(PHASE_BUY, player) == BUY:
                 self._buy(player, position)
         elif owner != player.index:
             amount = rent(self.state, position, dice_total)

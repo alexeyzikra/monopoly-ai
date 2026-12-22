@@ -36,14 +36,29 @@ def legal_actions(state):
 def _jail_actions(state):
     if state.player.money >= JAIL_FINE:
         return [PAY_JAIL, ROLL]
-    return [ROLL]
+    # Наличных мало: можно сначала продать или заложить, а потом заплатить.
+    return [ROLL] + _raise_money_actions(state, JAIL_FINE)
 
 
 def _buy_actions(state):
     player = state.player
-    if player.money >= BOARD[player.position].price:
+    price = BOARD[player.position].price
+    if player.money >= price:
         return [BUY, END]
-    return [END]
+    return [END] + _raise_money_actions(state, price)
+
+
+def _raise_money_actions(state, amount):
+    """Продажа и залог, чтобы набрать amount наличными.
+
+    Если не набрать даже всем имуществом, список пустой: продавать незачем.
+    Тогда у игрока остаётся один вариант, и движок не задаёт вопрос.
+    Стройки и выкупа здесь нет: они только тратят деньги.
+    """
+    index = state.current_player
+    if state.players[index].money + liquidation_value(state, index) < amount:
+        return []
+    return _debt_actions(state)
 
 
 def _manage_actions(state):
@@ -73,7 +88,10 @@ def _manage_actions(state):
 
 
 def _debt_actions(state):
-    """В долгу нельзя ответить END: нужно продавать или закладывать."""
+    """Вся продажа и весь залог, которые сейчас разрешены.
+
+    В долгу END нет: нужно продавать или закладывать.
+    """
     actions = []
     for position in PROPERTIES:
         if state.owner[position] != state.current_player:
