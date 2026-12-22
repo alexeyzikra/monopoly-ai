@@ -184,20 +184,25 @@ class Game:
             first, second = self._roll_dice()
             is_double = first == second
             if is_double and roll_number == 3:
+                if self.log:
+                    self.log(f"  выпало {first + second} ({first}+{second}): "
+                             "третий дубль")
                 self._send_to_jail(player)
                 return
-            self._move(player, first + second)
+            self._move(player, first, second)
             if not is_double or player.in_jail or player.bankrupt:
                 return
 
-    def _move(self, player, steps):
+    def _move(self, player, first, second):
+        steps = first + second
         position = player.position + steps
         if position >= BOARD_SIZE:
             position -= BOARD_SIZE
             self._transfer(BANK, player.index, GO_BONUS)
         player.position = position
         if self.log:
-            self.log(f"  выпало {steps}: {BOARD[position].name}")
+            self.log(f"  выпало {steps} ({first}+{second}): "
+                     f"{BOARD[position].name}")
         self._land(player, steps)
 
     def _land(self, player, dice_total):
@@ -303,11 +308,14 @@ class Game:
         else:
             player.jail_attempts += 1
             if player.jail_attempts < MAX_JAIL_ATTEMPTS:
-                return  # остаёмся в тюрьме до следующего хода
+                if self.log:
+                    self.log(f"  выпало {first + second} ({first}+{second}): "
+                             "остаётся в тюрьме")
+                return
             self._pay_fine_and_leave(player)
             if player.bankrupt:
                 return
-        self._move(player, first + second)
+        self._move(player, first, second)
 
     def _pay_fine_and_leave(self, player):
         self._charge(player, BANK, JAIL_FINE)
